@@ -97,6 +97,24 @@ For a local test without a real domain, set `SITE_ADDRESS=localhost` and
 `PUBLIC_BASE_URL=https://localhost` (Caddy uses its internal CA; phones must
 trust it or use a real domain).
 
+## Tests
+
+Build the web app first, then run all checks with one command:
+
+```bash
+npm run build
+npm test
+```
+
+`npm test` starts the real server on a free port with a temporary data folder,
+uploads a generated target image and a test MP4, checks the REST API, then
+opens the AR player in headless Chrome with a fake camera and waits for the
+real engine to find the target. It needs Google Chrome or Chromium; set
+`CHROME_PATH` if Chrome is not in a standard location. See
+[docs/TESTING.md](docs/TESTING.md).
+
+Separate suites: `npm run test:api`, `npm run test:tracking`.
+
 ## Modules
 
 | Module | Location | Purpose |
@@ -118,7 +136,7 @@ implementation in `web/src/modules/ar/` would change.
 
 ## Version
 
-Current version: `1.0.1` (root, `server` and `web` `package.json`).
+Current version: `1.1.0` (root, `server` and `web` `package.json`).
 The version policy is in [docs/VERSIONING.md](docs/VERSIONING.md), the change
 history is in [CHANGELOG.md](CHANGELOG.md), and the plan is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
@@ -132,6 +150,7 @@ history is in [CHANGELOG.md](CHANGELOG.md), and the plan is in
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) - dependency list and licenses.
 - [docs/LIMITATIONS.md](docs/LIMITATIONS.md) - technical limitations.
 - [docs/COMPARISON.md](docs/COMPARISON.md) - comparison with the native V-Portal on ARCore.
+- [docs/TESTING.md](docs/TESTING.md) - automated API tests and fake-camera tracking test (`npm test`).
 - [docs/TESTING-ANDROID-iOS.md](docs/TESTING-ANDROID-iOS.md) - how to test on Android and iPhone.
 - [docs/VERSIONING.md](docs/VERSIONING.md) - versioning rules and release process.
 - [docs/ROADMAP.md](docs/ROADMAP.md) - development roadmap.

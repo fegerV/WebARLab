@@ -1,14 +1,20 @@
 {
   "name": "v-portal-webar-lab",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
     "dev:server": "npm run dev -w server",
     "dev:web": "npm run dev -w web",
     "build": "npm run build -w web",
     "start": "npm run start -w server",
-    "typecheck": "npm run typecheck -w web"
+    "typecheck": "npm run typecheck -w web",
+    "test": "node tests/run.mjs",
+    "test:api": "node tests/api.test.mjs",
+    "test:tracking": "node tests/tracking.test.mjs"
   }
 }
