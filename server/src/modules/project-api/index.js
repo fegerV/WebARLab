@@ -67,6 +67,7 @@ export function projectDto(row, base) {
         height: row.video_height,
         duration: row.video_duration,
         transcoded: Boolean(row.video_transcoded),
+        warning: row.video_warning || null,
       }
       : null,
     soundDefault: Boolean(row.sound_default),
@@ -101,7 +102,13 @@ async function runCompilation(projectId) {
   const videoPath = path.join(dir, project.video_file)
 
   try {
-    update(projectId, {status: 'compiling', progress: 30, stage: 'Компиляция Image Target', error: null})
+    update(projectId, {
+      status: 'compiling',
+      progress: 30,
+      stage: 'Компиляция Image Target',
+      error: null,
+      video_warning: null,
+    })
 
     const result = await compileImageTarget({
       code,
@@ -137,8 +144,9 @@ async function runCompilation(projectId) {
       video_file: finalVideo,
       video_width: optimized.width,
       video_height: optimized.height,
-      video_duration: probe.duration,
+      video_duration: optimized.duration ?? probe.duration,
       video_transcoded: optimized.transcoded ? 1 : 0,
+      video_warning: optimized.warning ?? null,
     })
   } catch (error) {
     update(projectId, {
@@ -338,7 +346,13 @@ export async function registerProjectApi(app) {
     const row = getProject(id)
     if (!row) throw httpError(404, 'Проект не найден')
     if (row.status === 'compiling') throw httpError(409, 'Обработка уже идёт')
-    update(id, {status: 'compiling', progress: 30, stage: 'Компиляция Image Target', error: null})
+    update(id, {
+      status: 'compiling',
+      progress: 30,
+      stage: 'Компиляция Image Target',
+      error: null,
+      video_warning: null,
+    })
     queueCompilation(id)
     reply.code(202)
     return {project: projectDto(getProject(id), publicBase(request))}

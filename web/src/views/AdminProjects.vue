@@ -182,8 +182,8 @@ function statusLabel(project: Project) {
           </p>
         </div>
         <div class="field">
-          <label for="video">Видео (MP4)</label>
-          <input id="video" type="file" accept="video/mp4" @change="setVideo" />
+          <label for="video">Видео (MP4 или MOV)</label>
+          <input id="video" type="file" accept="video/mp4,video/quicktime,.mp4,.mov" @change="setVideo" />
           <p class="tiny muted" style="margin: 6px 0 0">
             Видео ляжет на фото целиком и сохранит его пропорции.
           </p>
@@ -239,6 +239,9 @@ function statusLabel(project: Project) {
               <template v-else>
                 {{ formatDuration(project.video?.duration ?? null) }} · {{ project.views }} просмотров
               </template>
+            </p>
+            <p v-if="project.status === 'ready' && project.video?.warning" class="tiny" style="margin: 6px 0 0; color: var(--accent)">
+              {{ project.video.warning }}
             </p>
             <div v-if="project.status === 'compiling'" class="progress" style="margin-top: 8px">
               <div :style="{width: project.progress + '%'}" />

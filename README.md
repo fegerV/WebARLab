@@ -1,6 +1,6 @@
 # V-Portal WebAR Lab
 
-Self-hosted experimental service for augmented reality: it overlays prepared MP4
+Self-hosted experimental service for augmented reality: it overlays prepared MP4/MOV
 videos on top of uploaded photographs and prints ("Image Targets") using the
 open source 8th Wall engine. No Google ARCore, no Apple ARKit and no mandatory
 WebXR are used for the main portrait tracking scenario.
@@ -16,7 +16,9 @@ dependencies.
   without SLAM. Three.js is used for the 3D layer of the video on the target.
 - Backend: Node.js + Fastify + SQLite (better-sqlite3).
 - Image Target compiler: `@8thwall/image-target-cli` (MIT).
-- Video: local files; FFmpeg is used to optimize H.264/AAC MP4 when available.
+- Video: local files; FFmpeg optimizes the video to H.264/AAC MP4 with
+  faststart when available. Already compatible files are kept, compatible
+  files without faststart are remuxed, other files are transcoded.
 - QR codes: `qrcode` (MIT).
 - Deployment: Docker Compose.
 
@@ -24,7 +26,8 @@ dependencies.
 
 - Node.js 22 or newer.
 - npm.
-- ffmpeg (optional, for video optimization; the server works without it).
+- ffmpeg and ffprobe (optional, for video optimization; the server works
+  without them and shows a warning in the admin panel).
 - Docker (only for Docker Compose).
 
 ## Install (local)
@@ -104,7 +107,7 @@ trust it or use a real domain).
 | Diagnostics | `web/src/modules/diagnostics/*` | Lab metrics, capabilities, JSON/CSV export |
 | Image Target Compiler | `server/src/modules/image-target-compiler/*` | Runs `@8thwall/image-target-cli` applyCrop in a child process, adds an image suitability estimate |
 | Media Storage | `server/src/modules/media-storage/*` | Project files, code generation, image/video validation |
-| Video Processor | `server/src/modules/video-processor/*` | ffprobe metadata and optional H.264/AAC transcode |
+| Video Processor | `server/src/modules/video-processor/*` | ffprobe metadata, faststart check, remux or H.264/AAC transcode, warning when FFmpeg is missing |
 | Project API | `server/src/modules/project-api/index.js` | REST API, auth, projects, QR codes |
 | AR adapter metadata | `server/src/modules/ar-engine-adapter/index.js` | Engine descriptors and public player config |
 
@@ -115,7 +118,7 @@ implementation in `web/src/modules/ar/` would change.
 
 ## Version
 
-Current version: `1.0.0` (root, `server` and `web` `package.json`).
+Current version: `1.0.1` (root, `server` and `web` `package.json`).
 The version policy is in [docs/VERSIONING.md](docs/VERSIONING.md), the change
 history is in [CHANGELOG.md](CHANGELOG.md), and the plan is in
 [docs/ROADMAP.md](docs/ROADMAP.md).

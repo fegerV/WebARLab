@@ -8,6 +8,7 @@ import rateLimit from '@fastify/rate-limit'
 import {config, paths} from './config.js'
 import {ensureAdminUser} from './modules/auth/index.js'
 import {registerProjectApi} from './modules/project-api/index.js'
+import {ffmpegAvailable} from './modules/video-processor/index.js'
 
 const app = Fastify({
   logger: {level: process.env.LOG_LEVEL || 'info'},
@@ -95,6 +96,13 @@ app.setErrorHandler((error, request, reply) => {
 const admin = ensureAdminUser()
 if (admin.warning) app.log.warn(admin.warning)
 if (admin.created) app.log.info(`Создан администратор: ${config.adminUsername}`)
+
+// Video optimization is optional: warn when ffmpeg is missing.
+if (!(await ffmpegAvailable())) {
+  app.log.warn(
+    `FFmpeg не найден (FFMPEG_PATH=${config.ffmpegPath}): видео не будет оптимизировано в H.264/AAC с faststart.`
+  )
+}
 
 // Warn when the engine build is missing instead of failing at runtime.
 if (!fs.existsSync(path.join(config.webDist, 'external', 'xr.js'))) {

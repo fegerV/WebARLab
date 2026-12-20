@@ -29,7 +29,7 @@ Caddy (443) ──► Fastify (3000, только внутри сети)
 | Auth | `modules/auth/index.js` | Администратор, scrypt, сессии в cookie |
 | Media Storage | `modules/media-storage/index.js` | Проверка файлов по сигнатурам, коды проектов, каталоги |
 | Image Target Compiler | `modules/image-target-compiler/` | Запуск `@8thwall/image-target-cli` в отдельном процессе (`worker.js`), таймаут, оценка пригодности (`quality.js`) |
-| Video Processor | `modules/video-processor/index.js` | `ffprobe` (или запасной разбор MP4), `ffmpeg` H.264/AAC faststart |
+| Video Processor | `modules/video-processor/index.js` | `ffprobe` (или запасной разбор заголовка MP4/MOV), проверка `faststart`, перепаковка или H.264/AAC, предупреждение без FFmpeg |
 | AR Engine Adapter | `modules/ar-engine-adapter/index.js` | Описание движка и публичный конфиг проигрывателя, URL чанков |
 | Project API | `modules/project-api/index.js` | REST API, QR-коды, публичные AR-эндпоинты, rate-limit |
 

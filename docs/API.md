@@ -36,7 +36,9 @@
 Поля `multipart` для `POST /api/projects`:
 
 - `image` (обязательно) — JPG, PNG или WebP, до `MAX_IMAGE_MB` (15 МБ).
-- `video` (обязательно) — MP4, до `MAX_VIDEO_MB` (200 МБ).
+- `video` (обязательно) — MP4 или MOV, до `MAX_VIDEO_MB` (200 МБ).
+  Сервер сохраняет файл как `video.mp4`; MOV принимается по сигнатуре
+  контейнера ISO BMFF.
 - `title` — название (по умолчанию «Без названия»).
 - `description` — описание.
 - `soundDefault` — `"false"` отключает звук по умолчанию.
@@ -45,7 +47,7 @@
 Объект проекта: `id`, `code`, `title`, `description`, `status`
 (`compiling` / `ready` / `error`), `progress`, `stage`, `error`, `quality`
 (оценка 0–100, части и советы), `image` (`url`, `width`, `height`), `video`
-(`url`, `width`, `height`, `duration`, `transcoded`), `soundDefault`,
+(`url`, `width`, `height`, `duration`, `transcoded`, `warning`), `soundDefault`,
 `centerFallbackDefault`, `views`, `arUrl`, `labUrl`, `qrUrl`, `createdAt`,
 `updatedAt`.
 
@@ -73,6 +75,11 @@
 | `/media/...` | `data/media` — фото и видео проектов |
 | `/targets/...` | `data/targets` — собранные Image Targets |
 | `/` | `web/dist` — SPA; остальные GET-маршруты отдают `index.html` |
+
+Поле `video.transcoded` равно `true`, если сервер подготовил оптимизированный
+файл (`video-h264.mp4`): перекодировал или перепаковал с `faststart`.
+Поле `video.warning` содержит текст предупреждения (например, FFmpeg не
+найден или не смог обработать файл) либо `null`.
 
 ## Коды ошибок
 

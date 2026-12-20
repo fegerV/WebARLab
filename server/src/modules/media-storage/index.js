@@ -58,7 +58,7 @@ export async function inspectVideo(file) {
   const head = await readHead(file, 12)
   const brand = head.subarray(4, 8).toString('ascii')
   if (brand !== 'ftyp') {
-    const error = new Error('Видеофайл не является MP4')
+    const error = new Error('Видеофайл не является MP4 или MOV')
     error.statusCode = 400
     throw error
   }

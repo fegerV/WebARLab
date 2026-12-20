@@ -20,7 +20,7 @@
 | better-sqlite3 | 12 | MIT | SQLite |
 | qrcode | 1.5 | MIT | QR-коды |
 | sharp | 0.34 | MIT | Обработка изображений (зависимость image-target-cli) |
-| FFmpeg | - | LGPL/GPL | Оптимизация видео; не входит в образ по умолчанию, ставится в Dockerfile |
+| FFmpeg | N-130365 (локально) | LGPL/GPL | Оптимизация видео; в Docker ставится из пакетов Debian (`ffmpeg`), локально — сборка BtbN `win64-gpl` (`libx264`, `aac`) |
 
 ## Попутные открытые зависимости движка
 

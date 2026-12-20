@@ -23,6 +23,7 @@ export interface Project {
     height: number | null
     duration: number | null
     transcoded: boolean
+    warning: string | null
   } | null
   soundDefault: boolean
   centerFallbackDefault: boolean

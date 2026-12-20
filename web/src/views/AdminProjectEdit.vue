@@ -150,6 +150,9 @@ async function remove() {
             {{ formatDuration(project.video?.duration ?? null) }}
             <template v-if="project.video?.transcoded"> · перекодировано в H.264</template>
           </p>
+          <p v-if="project.video?.warning" class="tiny" style="margin-top: 8px; color: var(--accent)">
+            {{ project.video.warning }}
+          </p>
 
           <h2 style="margin-top: 18px">QR-код</h2>
           <div class="qr-frame" style="max-width: 220px">

@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS projects (
   video_height INTEGER,
   video_duration REAL,
   video_transcoded INTEGER NOT NULL DEFAULT 0,
+  video_warning TEXT,
   sound_default INTEGER NOT NULL DEFAULT 1,
   center_fallback_default INTEGER NOT NULL DEFAULT 0,
   views INTEGER NOT NULL DEFAULT 0,
@@ -58,3 +59,9 @@ CREATE TABLE IF NOT EXISTS projects (
 
 CREATE INDEX IF NOT EXISTS idx_projects_code ON projects(code);
 `)
+
+// Migrate databases created before video_warning was added.
+const projectColumns = db.prepare('PRAGMA table_info(projects)').all().map((column) => column.name)
+if (!projectColumns.includes('video_warning')) {
+  db.exec('ALTER TABLE projects ADD COLUMN video_warning TEXT')
+}
