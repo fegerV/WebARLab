@@ -1,0 +1,11 @@
+node_modules/
+web/dist/
+web/public/external/
+data/
+*.log
+.env
+proto/node_modules/
+proto/public
+proto/certs
+proto/*.y4m
+proto/test-camera.y4m

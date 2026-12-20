@@ -1,0 +1,54 @@
+version: "3.7"
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      TRUST_PROXY: "true"
+      # Public HTTPS address of the service (used in QR codes and the engine chunk URL).
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://localhost}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      # Required: set ADMIN_PASSWORD in .env (at least 12 characters).
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      SECURE_COOKIES: "true"
+    volumes:
+      - vportal-data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  caddy:
+    image: caddy:2
+    depends_on:
+      - app
+    environment:
+      # Domain that points to this host. Caddy gets a certificate for it.
+      # Use "localhost" only for local tests (internal Caddy CA).
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  vportal-data:
+  caddy_data:
+  caddy_config:

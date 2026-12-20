@@ -1,0 +1,10 @@
+# Caddy configuration for the V-Portal WebAR Lab.
+# SITE_ADDRESS comes from the environment (docker-compose.yml).
+# With a real domain (for example ar.example.ru) Caddy obtains and renews
+# the Let's Encrypt certificate automatically. With "localhost" Caddy uses
+# its internal CA for local tests.
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

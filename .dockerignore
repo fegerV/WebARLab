@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+data
+web/dist
+web/public/external
+proto
+docs
+.env
+.env.*
+!.env.example
+*.log
+README.md
+Caddyfile
+docker-compose.yml
+Dockerfile
+.dockerignore
