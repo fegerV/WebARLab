@@ -2,6 +2,16 @@ name: Docker check
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - 'server/**'
+      - 'web/**'
+      - 'tests/docker/**'
+      - 'tests/fixtures/**'
+      - '.github/workflows/docker-check.yml'
   push:
     branches: [main]
     paths:
