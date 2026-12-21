@@ -134,16 +134,57 @@ export async function runApiTests(base, ctx, report = createReporter('api')) {
   {
     const {response, data} = await json(`/api/ar/${code}`)
     const engine = data?.engine
-    report.check(
-      'GET /api/ar/:code -> конфиг движка, цели и видео',
+    const runtimeDir = `${base}/external/`
+    const targetName = data?.project?.targetName
+    const targetJsonUrl = `/api/ar/${code}/target`
+    const targetImageUrl = `/api/ar/${code}/target-image`
+    const videoUrl = `/api/ar/${code}/video`
+    const engineOk =
+      engine?.name === '8th Wall (open source, MIT)' &&
+      engine?.version === '0.1.0' &&
+      engine?.license === 'MIT' &&
+      engine?.trackingMode === 'pose' &&
+      engine?.scriptUrl === `${base}/external/xr.js` &&
+      engine?.chunks?.slam === `${base}/external/xr-tracking.js` &&
+      engine?.runtimeDir === runtimeDir &&
+      engine?.capabilities?.imageTargets === true &&
+      engine?.capabilities?.slam === false &&
+      engine?.capabilities?.cameraInfo === false &&
+      engine?.capabilities?.frameLatency === false
+    const engineIdOk = engine?.id === undefined || engine?.id === '8thwall-oss'
+    // Accept both engine.id=undefined (current server) and engine.id='8thwall-oss'
+    // while keeping the rest of the public AR config check strict.
+    const ok =
       response.status === 200 &&
-        data?.project?.code === code &&
-        engine?.scriptUrl === `${base}/external/xr.js` &&
-        engine?.chunks?.slam === `${base}/external/xr-tracking.js` &&
-        data?.target?.jsonUrl === `/api/ar/${code}/target` &&
-        data?.video?.url === `/api/ar/${code}/video`,
-      `script=${engine?.scriptUrl} chunk=${engine?.chunks?.slam}`
-    )
+      engineOk &&
+      engineIdOk &&
+      data?.project?.code === code &&
+      data?.target?.jsonUrl === targetJsonUrl &&
+      data?.target?.imageUrl === targetImageUrl &&
+      data?.target?.name === targetName &&
+      data?.video?.url === videoUrl
+    report.check('GET /api/ar/:code -> конфиг движка, цели и видео', ok, ok
+      ? `code=${data?.project?.code} engine.id=${engine?.id ?? '<missing>'} target.name=${data?.target?.name} video.url=${data?.video?.url}`
+      : [
+        `status=${response.status}`,
+        `engine.id=${engine?.id}`,
+        `engine.name=${engine?.name}`,
+        `engine.version=${engine?.version}`,
+        `engine.license=${engine?.license}`,
+        `engine.trackingMode=${engine?.trackingMode}`,
+        `engine.scriptUrl=${engine?.scriptUrl}`,
+        `engine.chunks.slam=${engine?.chunks?.slam}`,
+        `engine.runtimeDir=${engine?.runtimeDir} (expected ${runtimeDir})`,
+        `engine.capabilities.imageTargets=${engine?.capabilities?.imageTargets}`,
+        `engine.capabilities.slam=${engine?.capabilities?.slam}`,
+        `engine.capabilities.cameraInfo=${engine?.capabilities?.cameraInfo}`,
+        `engine.capabilities.frameLatency=${engine?.capabilities?.frameLatency}`,
+        `project.code=${data?.project?.code}`,
+        `target.name=${data?.target?.name}`,
+        `target.jsonUrl=${data?.target?.jsonUrl}`,
+        `target.imageUrl=${data?.target?.imageUrl}`,
+        `video.url=${data?.video?.url}`,
+      ].join('; '))
   }
   {
     const {response, data} = await json(`/api/ar/${code}/target`)

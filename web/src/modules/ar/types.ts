@@ -11,6 +11,12 @@ export interface Quat {
   w: number
 }
 
+export interface Vec3AndQuat {
+  position: Vec3
+  rotation: Quat
+  scale: number
+}
+
 export interface TargetPose {
   name: string
   position: Vec3
@@ -37,6 +43,8 @@ export interface PlayerEngineConfig {
   adapter: string
   name: string
   version: string
+  license?: string
+  trackingMode?: 'pose' | 'homography'
   scriptUrl: string
   chunks: Record<string, string>
   runtimeDir: string
@@ -49,7 +57,10 @@ export interface PlayerEngineConfig {
     cloudRequired: boolean
     runtimeSmoothing: boolean
     targetQualityApi: boolean
+    cameraInfo: boolean
+    frameLatency: boolean
   }
+  target?: {jsonUrl: string; imageUrl: string; name: string}
 }
 
 export interface ArProjectConfig {
@@ -89,8 +100,8 @@ export type CameraStatus = 'requesting' | 'hasStream' | 'hasVideo' | 'failed'
 
 export interface ARCallbacks {
   onCameraStatus?: (status: CameraStatus) => void
-  onTargetFound?: (pose: TargetPose) => void
-  onTargetUpdated?: (pose: TargetPose) => void
+  onTargetFound?: (result: TrackingResult) => void
+  onTargetUpdated?: (result: TrackingResult) => void
   onTargetLost?: () => void
   onFrame?: (stats: FrameStats) => void
   onCorners?: (corners: ScreenPoint[] | null) => void
@@ -105,3 +116,21 @@ export interface ARSessionOptions {
   smoothing?: SmoothingSettings
   callbacks?: ARCallbacks
 }
+
+/** Diagnostics helper: current snapshot of the lab session. */
+export type DiagnosticsSnapshot = import('../diagnostics/metrics').DiagnosticsSnapshot
+
+export interface TrackingResult {
+  name: string
+  pose: Vec3AndQuat | null
+  homography: number[] | null
+  width: number
+  height: number
+}
+
+/** Placeholder id for a future OpenCV WASM adapter.
+ * The real adapter is implemented separately and registers itself in the engine registry.
+ * This constant only exists so the registry, the player config types and the docs can
+ * refer to the same identifier without inventing fake behaviour or fake coordinates.
+ */
+export const OPENCV_WASM_ADAPTER_ID = 'opencv-wasm'
