@@ -24,7 +24,11 @@ const qrProject = ref<Project | null>(null)
 
 let pollTimer: number | undefined
 
-const compiling = computed(() => projects.value.some((p) => p.status === 'compiling'))
+const compiling = computed(
+  () =>
+    projects.value.some((p) => p.status === 'compiling') ||
+    projects.value.some((p) => (p.targets || []).some((target) => target.status === 'compiling'))
+)
 
 async function load() {
   try {
@@ -233,6 +237,21 @@ function statusLabel(project: Project) {
               </strong>
             </div>
             <span class="pill" :class="project.status">{{ statusLabel(project) }}</span>
+            <div v-if="project.targets?.length" class="row" style="gap: 6px; margin-top: 6px; flex-wrap: wrap">
+              <span
+                v-for="target in project.targets"
+                :key="target.engineId"
+                class="pill"
+                :class="target.status"
+                :title="target.error || target.format || ''"
+              >
+                {{ target.engineName }}:
+                {{ target.status === 'ready' ? 'готова' : target.status === 'compiling' ? 'сборка…' : 'ошибка' }}
+              </span>
+            </div>
+            <p class="tiny muted" style="margin: 6px 0 0">
+              Движок по умолчанию: <span class="mono">{{ project.defaultEngine }}</span>
+            </p>
             <p class="tiny muted" style="margin: 8px 0 0">
               <template v-if="project.status === 'compiling'">{{ project.progress }}% · {{ project.stage }}</template>
               <template v-else-if="project.status === 'error'">{{ project.error }}</template>

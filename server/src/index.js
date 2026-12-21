@@ -90,6 +90,7 @@ app.setErrorHandler((error, request, reply) => {
   if (statusCode >= 500) request.log.error({err: error}, 'request failed')
   reply.code(statusCode).send({
     message: statusCode >= 500 ? 'Внутренняя ошибка сервера' : error.message,
+    ...(error.code && statusCode < 500 ? {code: error.code} : {}),
   })
 })
 

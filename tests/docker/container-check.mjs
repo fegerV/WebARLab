@@ -97,10 +97,25 @@ async function main() {
   check('GET /api/auth/me -> 200', me.status === 200, `status=${me.status}`)
 
   // ---- engine files shipped in the image ----------------------------------
-  for (const file of ['/external/xr.js', '/external/xr-tracking.js']) {
+  for (const file of [
+    '/external/xr.js',
+    '/external/xr-tracking.js',
+    '/external/mindar/mindar-image.prod.js',
+    '/external/mindar/mindar-image-three.prod.js',
+  ]) {
     const response = await fetch(`${BASE}${file}`)
     check(`GET ${file} -> 200`, response.status === 200, `status=${response.status}`)
   }
+
+  const enginesResponse = await fetch(`${BASE}/api/engines`)
+  const enginesBody = await enginesResponse.json().catch(() => ({}))
+  const engineIds = (enginesBody.engines || []).map((engine) => `${engine.id}:${engine.status}`).join(',')
+  check(
+    'GET /api/engines -> 3 движка (8thwall-oss, mindar, opencv-wasm)',
+    enginesResponse.ok &&
+      ['8thwall-oss', 'mindar', 'opencv-wasm'].every((id) => (enginesBody.engines || []).some((engine) => engine.id === id)),
+    `status=${enginesResponse.status} engines=${engineIds}`
+  )
 
   // ---- create a project ----------------------------------------------------
   await sharp(Buffer.from(targetSvg())).png().toFile(TARGET_PATH)

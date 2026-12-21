@@ -85,6 +85,24 @@ export function findUserByUsername(username) {
   return db.prepare('SELECT * FROM users WHERE username = ?').get(username)
 }
 
+/** Changes the password of an existing user without touching projects or files. */
+export function updatePassword(userId, newPassword) {
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), userId)
+}
+
+/** Revokes every session of a user (optionally keeping one token hash). */
+export function destroyUserSessions(userId, keepToken = null) {
+  if (keepToken) {
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').run(userId, hashToken(keepToken))
+  } else {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId)
+  }
+}
+
+export function findUserById(id) {
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(id)
+}
+
 export const SESSION_COOKIE = 'vp_session'
 
 export function cookieOptions() {

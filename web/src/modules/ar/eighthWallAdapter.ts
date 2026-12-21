@@ -5,60 +5,80 @@
 //   XR8.XrController.pipelineModule / XR8.XrController.configure
 //   processCpuResult.reality.detectedImages / reality.imagefound|imageupdated|imagelost
 import * as THREE from 'three'
-import type {AREngineAdapter, AREngineSession} from './engineAdapter'
-import type {ARSessionOptions} from './engineAdapter'
+import type {AREngineSession} from './engineAdapter'
+import type {ARSessionOptions} from './types'
 import type {FrameStats, ScreenPoint, TargetPose, TrackingResult} from './types'
 import {TrackingController} from './trackingController'
+import {describeCameraError} from './cameraError'
+
+export {describeCameraError}
 
 type AnyXR8 = any
 
-let enginePromise: Promise<AnyXR8> | null = null
+const enginePromises = new Map<string, Promise<AnyXR8>>()
 
-function loadEngine(engine: ARSessionOptions['engine']): Promise<AnyXR8> {
-  if (enginePromise) return enginePromise
-  enginePromise = new Promise((resolve, reject) => {
-    const finish = (xr: AnyXR8) => resolve(xr)
-    if ((window as AnyXR8).XR8) {
-      finish((window as AnyXR8).XR8)
+function loadEngine(scriptUrl: string, chunks: Record<string, string> = {}): Promise<AnyXR8> {
+  const cached = enginePromises.get(scriptUrl)
+  if (cached) return cached
+  const promise = new Promise<AnyXR8>((resolve, reject) => {
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const finish = (error: Error | null, xr?: AnyXR8) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      if (error) {
+        enginePromises.delete(scriptUrl)
+        reject(error)
+      } else {
+        resolve(xr as AnyXR8)
+      }
+    }
+    // XrController lives in the "slam" chunk (xr-tracking.js); the engine
+    // initializes it from the script's data-preload-chunks attribute.
+    const finishWhenReady = async (xr: AnyXR8) => {
+      if (!xr) {
+        finish(new Error('Движок AR не инициализирован'))
+        return
+      }
+      try {
+        if (!xr.XrController && chunks?.slam) {
+          await xr.loadChunk({name: 'slam', url: chunks.slam})
+        }
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)))
+        return
+      }
+      finish(null, xr)
+    }
+    if ((window as AnyXR8).XR8?.XrController) {
+      finish(null, (window as AnyXR8).XR8)
       return
     }
-    window.addEventListener('xrloaded', () => finish((window as AnyXR8).XR8), {once: true})
-    const script = document.createElement('script')
-    script.src = engine.scriptUrl
-    script.async = true
-    script.crossOrigin = 'anonymous'
-    // The chunk URL must be absolute: the engine resolves it with `new URL()`.
-    // Engine resolves preload chunk URLs relative to the document base; make them absolute.
-    const absolute = (url: string) => new URL(url, window.location.origin).href
-    script.dataset.preloadChunks = `slam: ${absolute(engine.chunks.slam)}`
-    script.addEventListener('error', () => reject(new Error('Не удалось загрузить движок AR')))
-    document.head.appendChild(script)
-    setTimeout(() => {
-      if (!(window as AnyXR8).XR8) reject(new Error('Движок AR не запустился за 20 секунд'))
+    timer = setTimeout(() => {
+      finish(new Error('Движок AR не запустился за 20 секунд'))
     }, 20000)
+    // XrController is ready only after the engine finishes loading its modules;
+    // the engine signals this with the `xrloaded` event.
+    window.addEventListener('xrloaded', () => void finishWhenReady((window as AnyXR8).XR8), {once: true})
+    const script = document.createElement('script')
+    script.src = scriptUrl
+    script.async = true
+    const entries = Object.entries(chunks || {})
+    if (entries.length) {
+      script.dataset.preloadChunks = entries.map(([name, url]) => `${name}:${url}`).join(',')
+    }
+    script.addEventListener('error', () => {
+      script.remove()
+      finish(new Error('Не удалось загрузить движок AR'))
+    })
+    script.addEventListener('load', () => {
+      if ((window as AnyXR8).XR8?.XrController) finish(null, (window as AnyXR8).XR8)
+    })
+    document.head.appendChild(script)
   })
-  return enginePromise
-}
-
-function describeCameraError(error: unknown): string {
-  const name = (error as {name?: string})?.name || ''
-  const message = (error as {message?: string})?.message || String(error)
-  if (!window.isSecureContext) {
-    return 'Камера доступна только по HTTPS. Откройте страницу по защищённому адресу.'
-  }
-  if (name === 'NotAllowedError' || /permission|denied/i.test(message)) {
-    return 'Доступ к камере запрещён. Разрешите камеру в настройках браузера и обновите страницу.'
-  }
-  if (name === 'NotFoundError' || /no.*camera|not found/i.test(message)) {
-    return 'Камера не найдена на этом устройстве.'
-  }
-  if (name === 'NotReadableError' || /could not start|in use/i.test(message)) {
-    return 'Камера занята другим приложением. Закройте его и попробуйте снова.'
-  }
-  if (name === 'OverconstrainedError') {
-    return 'Камера не поддерживает запрошенные параметры.'
-  }
-  return `Не удалось запустить камеру: ${message}`
+  enginePromises.set(scriptUrl, promise)
+  return promise
 }
 
 export class EighthWallSession implements AREngineSession {
@@ -72,6 +92,7 @@ export class EighthWallSession implements AREngineSession {
   private videoTexture: THREE.VideoTexture | null = null
   private controller: TrackingController
   private running = false
+  private starting = false
   private found = false
   private frameStartAt = 0
   private frameTimes: number[] = []
@@ -80,70 +101,86 @@ export class EighthWallSession implements AREngineSession {
   private lostAt: number | null = null
   private readonly onResize = () => this.resizeCanvas()
   private lastTracking: TrackingResult | null = null
+  private callbacks: NonNullable<ARSessionOptions['callbacks']>
 
   constructor(options: ARSessionOptions) {
     this.options = options
     this.controller = new TrackingController(options.smoothing)
+    this.callbacks = options.callbacks || {}
   }
 
   async start(): Promise<void> {
+    if (this.running || this.starting) return
+    this.starting = true
     const {engine, target, callbacks} = this.options
 
     if (!navigator.mediaDevices?.getUserMedia) {
+      this.starting = false
       callbacks?.onError?.(
         window.isSecureContext
           ? 'Браузер не поддерживает доступ к камере.'
           : 'Камера доступна только по HTTPS. Откройте страницу по защищённому адресу.'
       )
-      return
+      throw new Error('getUserMedia is not supported')
+    }
+    if (!engine.scriptUrl) {
+      this.starting = false
+      callbacks?.onError?.('Не задан URL локального движка 8th Wall')
+      throw new Error('Missing engine script URL')
     }
 
-    const xr = await loadEngine(engine)
-    this.xr = xr
-    // The engine's Threejs pipeline module reads the global THREE object.
-    ;(window as any).THREE = THREE
-
-    const targetData = await fetch(target.jsonUrl, {credentials: 'same-origin'}).then(async (response) => {
-      if (!response.ok) throw new Error('Не удалось загрузить Image Target')
-      return response.json()
-    })
-
-    // A fresh pipeline for every session.
-    xr.stop?.()
-    xr.clearCameraPipelineModules?.()
-    xr.XrController.configure({
-      imageTargetData: [targetData],
-      // Image targets do not need SLAM, and SLAM is not part of the open engine.
-      disableWorldTracking: true,
-    })
-
-    const canvas = document.createElement('canvas')
-    canvas.id = 'vportal-canvas'
-    canvas.className = 'vp-ar-canvas'
-    document.body.appendChild(canvas)
-    this.canvas = canvas
-    this.resizeCanvas()
-    window.addEventListener('resize', this.onResize)
-    window.addEventListener('orientationchange', this.onResize)
-
-    xr.addCameraPipelineModules([
-      xr.GlTextureRenderer.pipelineModule(),
-      xr.Threejs.pipelineModule(),
-      xr.XrController.pipelineModule(),
-      this.sceneModule(),
-    ])
-
-    this.startedAt = performance.now()
-    this.firstFoundAt = null
-    callbacks?.onCameraStatus?.('requesting')
-
     try {
+      const xr = await loadEngine(engine.scriptUrl, engine.chunks)
+      this.xr = xr
+      // The engine's Threejs pipeline module reads the global THREE object.
+      ;(window as any).THREE = THREE
+
+      const response = await fetch(target.jsonUrl, {credentials: 'same-origin'})
+      if (!response.ok) throw new Error('Не удалось загрузить Image Target')
+      const targetData = await response.json()
+
+      // A fresh pipeline for every session.
+      xr.stop?.()
+      xr.clearCameraPipelineModules?.()
+      xr.XrController.configure({
+        imageTargetData: [targetData],
+        // Image targets do not need SLAM, and SLAM is not part of the open engine.
+        disableWorldTracking: true,
+      })
+
+      const canvas = document.createElement('canvas')
+      canvas.id = 'vportal-canvas'
+      canvas.className = 'vp-ar-canvas'
+      document.body.appendChild(canvas)
+      this.canvas = canvas
+      this.resizeCanvas()
+      window.addEventListener('resize', this.onResize)
+      window.addEventListener('orientationchange', this.onResize)
+
+      xr.addCameraPipelineModules([
+        xr.GlTextureRenderer.pipelineModule(),
+        xr.Threejs.pipelineModule(),
+        xr.XrController.pipelineModule(),
+        this.sceneModule(),
+      ])
+
+      this.startedAt = performance.now()
+      this.firstFoundAt = null
+      this.lostAt = null
+      this.found = false
+      this.frameTimes = []
+      callbacks?.onCameraStatus?.('requesting')
+
       await xr.run({canvas, allowedDevices: xr.XrConfig.device().ANY})
       this.running = true
     } catch (error) {
-      callbacks?.onError?.(describeCameraError(error))
+      const message = describeCameraError(error)
+      callbacks?.onCameraStatus?.('failed')
+      callbacks?.onError?.(message)
       this.stop()
-      throw error
+      throw error instanceof Error ? error : new Error(message)
+    } finally {
+      this.starting = false
     }
   }
 
@@ -184,7 +221,7 @@ export class EighthWallSession implements AREngineSession {
   }
 
   private sceneModule() {
-    const callbacks = this.options.callbacks
+    const callbacks = this.callbacks
     return {
       name: 'vportal-scene',
       onStart: () => {
@@ -223,7 +260,7 @@ export class EighthWallSession implements AREngineSession {
         }
         if (status === 'failed') {
           callbacks?.onCameraStatus?.('failed')
-          callbacks?.onError?.(describeCameraError({message: 'failed'}))
+          callbacks?.onError?.('Не удалось получить доступ к камере. Проверьте разрешение и HTTPS.')
         }
       },
       onException: (error: unknown) => {
@@ -244,12 +281,12 @@ export class EighthWallSession implements AREngineSession {
           this.group.visible = false
           callbacks?.onCorners?.(null)
           this.lastTracking = null
-          this.reportFrame(performance.now())
+          if (this.found) this.handleLost()
           return
         }
-        callbacks?.onCorners?.(null)
         const tracking: TrackingResult = this.toTrackingResult(raw)
         this.lastTracking = tracking
+        if (!this.found) this.handleFound(raw)
         const smoothed = this.controller.update(
           {
             name: tracking.name,
@@ -274,7 +311,6 @@ export class EighthWallSession implements AREngineSession {
 
         const corners = this.projectCorners(smoothed)
         callbacks?.onCorners?.(corners)
-        this.reportFrame(performance.now())
       },
       onRender: () => {
         if (this.frameStartAt) {
@@ -328,36 +364,43 @@ export class EighthWallSession implements AREngineSession {
     const median = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0
     return {
       frameTime: average,
-      latencyMs: median,
+      // 8th Wall 0.1.0 exposes neither internal latency, tracker frequency nor
+      // camera resolution. Do not invent them.
+      latencyMs: null,
       fps: median > 0 ? Math.min(120, 1000 / median) : 0,
+      trackerFps: null,
       cameraWidth: null,
       cameraHeight: null,
     }
   }
 
-  private reportFrame(_now: number) {
-    // FPS and latency are reported from onRender, where a frame is complete.
-  }
-
   private handleFound = (detail: AnyXR8) => {
+    if (this.found) {
+      this.handleUpdated(detail)
+      return
+    }
     this.found = true
     if (this.firstFoundAt === null) this.firstFoundAt = performance.now()
-    this.lastTracking = this.toTrackingResult(detail)
-    this.options.callbacks?.onTargetFound?.(this.lastTracking)
+    const result = this.toTrackingResult(detail)
+    this.lastTracking = result
+    this.callbacks.onTargetFound?.(result)
   }
 
   private handleUpdated = (detail: AnyXR8) => {
-    this.lastTracking = this.toTrackingResult(detail)
-    this.options.callbacks?.onTargetUpdated?.(this.lastTracking)
+    const result = this.toTrackingResult(detail)
+    this.lastTracking = result
+    this.callbacks.onTargetUpdated?.(result)
   }
 
   private handleLost = () => {
+    if (!this.found && this.lastTracking === null) return
     this.found = false
     this.lostAt = performance.now()
     this.controller.reset()
-    if (this.videoMesh) this.videoMesh.visible = true
+    this.group.visible = false
     this.lastTracking = null
-    this.options.callbacks?.onTargetLost?.()
+    this.callbacks.onCorners?.(null)
+    this.callbacks.onTargetLost?.()
   }
 
   /** Milliseconds from start() to the first image match, or null. */
@@ -370,7 +413,7 @@ export class EighthWallSession implements AREngineSession {
     return this.lostAt
   }
 
-  setSmoothing(settings: {positionCutoff?: number; positionBeta?: number; rotationSmoothing?: number; scaleSmoothing?: number}) {
+  setSmoothing(settings: Partial<{positionCutoff: number; positionBeta: number; rotationSmoothing: number; scaleSmoothing: number}>) {
     this.controller.setSettings(settings)
   }
 
@@ -379,23 +422,39 @@ export class EighthWallSession implements AREngineSession {
   }
 
   pause() {
+    if (!this.running) return
     this.running = false
-    this.xr?.pause?.()
+    try {
+      this.xr?.pause?.()
+    } catch {
+      // Engine already paused.
+    }
   }
 
   resume() {
+    if (this.running || !this.xr) return
     this.running = true
-    this.xr?.resume?.()
+    try {
+      this.xr?.resume?.()
+    } catch {
+      // Engine already running.
+    }
   }
 
   stop() {
     this.running = false
+    this.starting = false
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('orientationchange', this.onResize)
     try {
       this.xr?.stop?.()
     } catch {
       // Engine already stopped.
+    }
+    try {
+      this.xr?.clearCameraPipelineModules?.()
+    } catch {
+      // Not supported by the current build.
     }
     this.videoTexture?.dispose()
     this.videoTexture = null
@@ -405,30 +464,14 @@ export class EighthWallSession implements AREngineSession {
       ;(this.videoMesh.material as THREE.Material).dispose()
       this.videoMesh = null
     }
+    if (this.group.parent) this.group.parent.remove(this.group)
+    this.scene = null
+    this.camera = null
     this.canvas?.remove()
     this.canvas = null
     this.found = false
     this.lastTracking = null
+    this.frameStartAt = 0
+    this.controller.reset()
   }
-}
-
-export const eighthWallAdapter: AREngineAdapter = {
-  id: '8thwall-oss',
-  name: '8th Wall (open source)',
-  version: '0.1.0',
-  license: 'MIT',
-  trackingMode: 'pose',
-  capabilities: {
-    imageTargets: true,
-    slam: false,
-    face: true,
-    sky: true,
-    keyRequired: false,
-    cloudRequired: false,
-    runtimeSmoothing: false,
-    targetQualityApi: false,
-    cameraInfo: false,
-    frameLatency: false,
-  },
-  createSession: (options: ARSessionOptions) => new EighthWallSession(options),
 }

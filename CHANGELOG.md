@@ -4,6 +4,121 @@
 Нумерация версий: [Semantic Versioning](https://semver.org/lang/ru/), правила — в
 [docs/VERSIONING.md](docs/VERSIONING.md).
 
+## [1.2.0] — 2026-12-21
+
+Мультидвижковая лаборатория: три AR-движка за одним реестром, несколько
+независимых артефактов цели на проект, сравнение движков в `/lab`, безопасная
+смена пароля и резервное копирование.
+
+### Добавлено
+
+- **Реестр AR-движков** (`server/src/modules/ar-engine-adapter/index.js`,
+  `GET /api/engines`): идентификаторы `8thwall-oss`, `mindar`, `opencv-wasm`,
+  версия, лицензия, режим трекинга (`pose` или `homography`), формат цели,
+  режим компиляции, возможности, реальный статус (`ready` / `experimental` /
+  `unavailable`) и причина статуса. Доступность `ready` проверяется по
+  наличию локальных файлов в `web/dist`.
+- **Клиентский реестр адаптеров** (`web/src/modules/ar/engineRegistry.ts`):
+  динамический импорт ESM-адаптеров, единый контракт
+  `AREngineAdapter`/`AREngineSession` для проигрывателя и лаборатории,
+  переключение движка без перезагрузки сервера, защита от параллельного
+  запуска, освобождение MediaStream/WebGL/текстур/обработчиков/таймеров.
+- **MindAR 1.2.5** (MIT): локальные бандлы в `web/vendor/mindar`
+  (`mindar-image-three.prod.js`, `mindar-image.prod.js`), раздаются с нашего
+  сервера; реальная компиляция цели в `.mind` локальным компилятором MindAR в
+  браузере администратора (`PUT /api/projects/:id/targets/mindar`), хранение
+  `.mind` на проект; сессия `MindARThree` с 4×4 позой плоскости, событиями
+  found/updated/lost, настройками фильтра (`filterMinCF`, `filterBeta`,
+  `warmupTolerance`, `missTolerance`), остановкой и повторным запуском.
+- **Экспериментальный плоский трекер `opencv-wasm`**: FAST-9 + повёрнутый
+  BRIEF-256, сопоставление Хэмминга с ratio test, RANSAC-гомография, проверка
+  четырёх углов, оптический поток Лукаса–Канады между детекциями,
+  повторное детектирование при потере, WebGL-наложение видео на
+  четырёхугольник, Web Worker. Алгоритмы в `server/src/modules/vision/features.js`
+  (общий код для `feature-worker.js` и воркера браузера), артефакт цели
+  `target-features.json` формата `vportal-planar-features-v1` (398 ключевых
+  точек на тестовой цели). Статус — `experimental`, только 2D-гомография.
+- **Мультицелевая модель**: таблица `project_targets` (`project_id`, `engine_id`,
+  `engine_version`, `compiler_version`, `format`, `status`, `error`,
+  `checksum`, `source_image_hash`, `meta`, файл, даты) с безопасной миграцией
+  существующих баз (старые проекты получают артефакт `8thwall-oss` из прежних
+  файлов, коды и QR-коды не меняются); колонка `projects.default_engine`.
+- **API целей**: `GET /api/projects/:id/targets`,
+  `POST /api/projects/:id/targets/compile-all`,
+  `POST /api/projects/:id/targets/:engine/compile`,
+  `PUT /api/projects/:id/targets/mindar`,
+  `GET /api/ar/:code/target.mind`, `GET /api/ar/:code/target.features.json`,
+  выбор движка `GET /api/ar/:code?engine=<id>`, `PATCH /api/projects/:id`
+  принимает `defaultEngine`. Коды ошибок API: `ENGINE_UNKNOWN`,
+  `ENGINE_UNAVAILABLE`, `TARGET_NOT_READY`, `CLIENT_COMPILE_REQUIRED`.
+- **Админка**: страница «AR-движки» (`/admin/engines`), страница «Настройки»
+  (`/admin/settings`), управление целями по движкам в редакторе проекта
+  (сборка, пересборка, сборка всех поддерживаемых, прогресс компиляции
+  `.mind`, просмотр ошибки, открытие проигрывателя и лаборатории с выбранным
+  движком, выбор движка по умолчанию).
+- **Проигрыватель** `/ar/{code}?engine=<id>`: явный выбор движка без
+  молчаливой подмены, понятные ошибки (неизвестный движок, цель не собрана,
+  движок недоступен), отображение движка и версии, предупреждение для
+  экспериментального движка.
+- **Лаборатория** `/lab`: выбор движка, последовательное тестирование
+  нескольких движков на одном устройстве, режимы движения камеры
+  («неподвижная камера» / «движение камеры»), профили испытаний, поля условий
+  (источник камеры физическая/виртуальная, тестовое изображение, размер
+  печати, освещение, дистанция, наклон, перекрытие), сохранение прогонов в
+  `localStorage`, сравнительная таблица (медиана, p95, число наблюдений),
+  экспорт JSON/CSV. Метрики движка (FPS отрисовки, частота трекера, задержка
+  кадра) не смешиваются.
+- **Безопасная смена пароля**: `POST /api/auth/password` и форма в админке;
+  пароль меняется без удаления `data/app.db`, проекты сохраняются, остальные
+  сессии отзываются.
+- **Резервное копирование**: `scripts/backup.mjs` (`backup`, `verify`,
+  `restore`) — снимок SQLite через `VACUUM INTO`, копия `media/` и `targets/`,
+  `manifest.json` с sha256, проверка целостности, безопасное восстановление с
+  обязательным `--force` и страховочной копией.
+- **Тесты**: `tests/vision.test.mjs` (алгоритмы трекера, без браузера),
+  `tests/engines.test.mjs` (реестр, цели, `.mind`, смена пароля),
+  `tests/backup.test.mjs` (создание, проверка, восстановление, защита от
+  перезаписи); `tests/tracking.test.mjs` расширен проверками всех трёх
+  движков с подставной камерой, включая компиляцию `.mind` через админку.
+
+### Изменено
+
+- `web/src/modules/ar/eighthWallAdapter.ts`: перед запуском явно загружается
+  чанк `slam` (`/external/xr-tracking.js`), без которого `XR8.XrController`
+  был `null`; движок 0.1.0 работает как контрольный без внешних зависимостей.
+- `web/src/modules/ar/mindarAdapter.ts`: перед загрузкой бандла задаётся
+  `window.CSS3DRenderer_js` из `three/examples/jsm/renderers/CSS3DRenderer.js`
+  (иначе встроенная заглушка бандла падает на `style`).
+- `web/src/views/ArLab.vue`, `ArPlayer.vue`, `AdminProjectEdit.vue`,
+  `AdminProjects.vue`, `App.vue`, `router.ts`, `styles.css` — переведены на
+  реестр движков и мультицелевую модель.
+- `server/src/modules/project-api/index.js`: `markTargetReady` выполняет
+  UPSERT по `(project_id, engine_id)`; компиляция `opencv-wasm` вынесена из
+  очереди `8thwall-oss`, поэтому повторная сборка проекта не получает 409.
+- `server/src/index.js`: обработчик ошибок возвращает поле `code` для
+  ответов 4xx.
+- `web/src/modules/diagnostics/metrics.ts`, `exporter.ts`: исправлен учёт
+  первого распознавания, если цель найдена до завершения `start()`;
+  экспорт дополнен полями движка, режима трекинга, гомографии и позы.
+- `Dockerfile`: перед `vite build` выполняется `node web/scripts/copy-engine.mjs`
+  (8th Wall dist и `web/vendor/mindar` попадают в `web/dist/external`), в
+  runtime-стадию копируется `scripts/`.
+- Версия проекта поднята до `1.2.0` (root, `server`, `web`, `package-lock.json`).
+
+### Ограничения этой версии
+
+- Готовой сборки OpenCV.js WASM в офлайн-окружении не было; под
+  идентификатором `opencv-wasm` работает собственный JS-трекер в Web Worker,
+  статус — `experimental`, только 2D-гомография.
+- Компиляция `.mind` выполняется в браузере администратора (в Node
+  компилятор MindAR 1.2.5 падает с ошибкой `Kernel 'BinomialFilter' not
+  registered for backend 'cpu'`), поэтому требует открытой админки.
+- Натурные испытания на физических Android/iPhone не проводились: все
+  измерения трекинга получены на подставной камере в headless Chrome и
+  помечены как виртуальные.
+- Сборка Docker-образа локально не проверена (Docker-демон недоступен);
+  проверяется в GitHub Actions.
+
 ## [1.1.0] — 2026-12-20
 
 ### Добавлено

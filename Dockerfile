@@ -7,7 +7,12 @@ COPY web/package.json web/package.json
 COPY web/scripts web/scripts
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npm run build -w web
+# 8th Wall dist (node_modules/@8thwall/engine/dist) and vendored MindAR bundles
+# (web/vendor/mindar) must be in web/public/external before `vite build` copies
+# web/public into web/dist. web/public/external is dockerignored, so the copy
+# done by the postinstall script during `npm ci` (before web/vendor existed)
+# has to be repeated here.
+RUN node web/scripts/copy-engine.mjs && npm run build -w web
 
 # ---------- runtime stage ----------
 FROM node:22-bookworm-slim
@@ -27,6 +32,7 @@ COPY web/scripts web/scripts
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY --from=build /app/web/dist ./web/dist
 COPY --from=build /app/server/src ./server/src
+COPY --from=build /app/scripts ./scripts
 RUN mkdir -p /app/data && chown -R node:node /app
 USER node
 EXPOSE 3000
