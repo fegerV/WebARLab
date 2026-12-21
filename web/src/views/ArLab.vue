@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
-import {useRoute} from 'vue-router'
-import {api, type ApiError} from '../api/client'
-import type {ArProjectConfig, SmoothingSettings} from '../modules/ar/types'
+import {eighthWallAdapter} from '../modules/ar/engineRegistry'
+import type {AREngineAdapter, AREngineSession} from '../modules/ar/engineAdapter'
+import type {SmoothingSettings, TrackingResult, DiagnosticsSnapshot} from '../modules/ar/types'
 import {DEFAULT_SMOOTHING} from '../modules/ar/types'
-import {eighthWallAdapter} from '../modules/ar/eighthWallAdapter'
-import type {AREngineSession} from '../modules/ar/engineAdapter'
-import type {DiagnosticsSnapshot} from '../modules/diagnostics/metrics'
 import {DiagnosticsCollector, detectBrowser, detectCapabilities} from '../modules/diagnostics/metrics'
 import {download, toCsv, toJson} from '../modules/diagnostics/exporter'
+import type {ArProjectConfig} from '../modules/ar/types'
+import {api, type ApiError} from '../api/client'
+import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
+import {useRoute} from 'vue-router'
 
 const route = useRoute()
 const code = ref(String(route.query.code || ''))
@@ -39,7 +39,11 @@ async function start() {
         onCameraStatus: (status) => {
           if (status === 'failed') errorText.value = 'Камера недоступна'
         },
-        onTargetFound: () => collector.markFound(),
+        onTargetFound: (result: TrackingResult) => {
+          collector.markFound()
+          collector.recordTarget(result)
+        },
+        onTargetUpdated: (result: TrackingResult) => collector.recordTarget(result),
         onTargetLost: () => collector.markLost(),
         onFrame: (frame) => collector.setFrame(frame),
         onCorners: (corners) => collector.pushCorners(corners),
@@ -208,4 +212,3 @@ function setScale(value: string) {
     </div>
   </main>
 </template>
-

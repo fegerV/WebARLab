@@ -6,8 +6,8 @@
 //   processCpuResult.reality.detectedImages / reality.imagefound|imageupdated|imagelost
 import * as THREE from 'three'
 import type {AREngineAdapter, AREngineSession} from './engineAdapter'
-import type {ARSessionOptions} from './types'
-import type {FrameStats, ScreenPoint, TargetPose} from './types'
+import type {ARSessionOptions} from './engineAdapter'
+import type {FrameStats, ScreenPoint, TargetPose, TrackingResult} from './types'
 import {TrackingController} from './trackingController'
 
 type AnyXR8 = any
@@ -79,6 +79,7 @@ export class EighthWallSession implements AREngineSession {
   private firstFoundAt: number | null = null
   private lostAt: number | null = null
   private readonly onResize = () => this.resizeCanvas()
+  private lastTracking: TrackingResult | null = null
 
   constructor(options: ARSessionOptions) {
     this.options = options
@@ -156,6 +157,32 @@ export class EighthWallSession implements AREngineSession {
     canvas.style.height = '100vh'
   }
 
+  private poseFromDetail(detail: AnyXR8): TargetPose {
+    return {
+      name: detail.name,
+      position: {...detail.position},
+      rotation: {...detail.rotation},
+      scale: detail.scale ?? 1,
+      width: detail.scaledWidth ?? 1,
+      height: detail.scaledHeight ?? 1,
+    }
+  }
+
+  private toTrackingResult(detail: AnyXR8): TrackingResult {
+    const pose = this.poseFromDetail(detail)
+    return {
+      name: pose.name,
+      pose: {
+        position: pose.position,
+        rotation: pose.rotation,
+        scale: pose.scale,
+      },
+      homography: null,
+      width: pose.width,
+      height: pose.height,
+    }
+  }
+
   private sceneModule() {
     const callbacks = this.options.callbacks
     return {
@@ -216,19 +243,24 @@ export class EighthWallSession implements AREngineSession {
         if (!raw) {
           this.group.visible = false
           callbacks?.onCorners?.(null)
+          this.lastTracking = null
           this.reportFrame(performance.now())
           return
         }
         callbacks?.onCorners?.(null)
-        const pose: TargetPose = {
-          name: raw.name,
-          position: {...raw.position},
-          rotation: {...raw.rotation},
-          scale: raw.scale ?? 1,
-          width: raw.scaledWidth ?? 1,
-          height: raw.scaledHeight ?? 1,
-        }
-        const smoothed = this.controller.update(pose, performance.now())
+        const tracking: TrackingResult = this.toTrackingResult(raw)
+        this.lastTracking = tracking
+        const smoothed = this.controller.update(
+          {
+            name: tracking.name,
+            position: tracking.pose?.position ?? {x: 0, y: 0, z: 0},
+            rotation: tracking.pose?.rotation ?? {x: 0, y: 0, z: 0, w: 1},
+            scale: tracking.pose?.scale ?? 1,
+            width: tracking.width,
+            height: tracking.height,
+          },
+          performance.now()
+        )
         this.group.position.set(smoothed.position.x, smoothed.position.y, smoothed.position.z)
         this.group.quaternion.set(
           smoothed.rotation.x,
@@ -307,25 +339,16 @@ export class EighthWallSession implements AREngineSession {
     // FPS and latency are reported from onRender, where a frame is complete.
   }
 
-  private poseFromDetail(detail: AnyXR8): TargetPose {
-    return {
-      name: detail.name,
-      position: {...detail.position},
-      rotation: {...detail.rotation},
-      scale: detail.scale ?? 1,
-      width: detail.scaledWidth ?? 1,
-      height: detail.scaledHeight ?? 1,
-    }
-  }
-
   private handleFound = (detail: AnyXR8) => {
     this.found = true
     if (this.firstFoundAt === null) this.firstFoundAt = performance.now()
-    this.options.callbacks?.onTargetFound?.(this.poseFromDetail(detail))
+    this.lastTracking = this.toTrackingResult(detail)
+    this.options.callbacks?.onTargetFound?.(this.lastTracking)
   }
 
   private handleUpdated = (detail: AnyXR8) => {
-    this.options.callbacks?.onTargetUpdated?.(this.poseFromDetail(detail))
+    this.lastTracking = this.toTrackingResult(detail)
+    this.options.callbacks?.onTargetUpdated?.(this.lastTracking)
   }
 
   private handleLost = () => {
@@ -333,6 +356,7 @@ export class EighthWallSession implements AREngineSession {
     this.lostAt = performance.now()
     this.controller.reset()
     if (this.videoMesh) this.videoMesh.visible = true
+    this.lastTracking = null
     this.options.callbacks?.onTargetLost?.()
   }
 
@@ -346,8 +370,12 @@ export class EighthWallSession implements AREngineSession {
     return this.lostAt
   }
 
-  setSmoothing(settings: Partial<import('./types').SmoothingSettings>) {
+  setSmoothing(settings: {positionCutoff?: number; positionBeta?: number; rotationSmoothing?: number; scaleSmoothing?: number}) {
     this.controller.setSettings(settings)
+  }
+
+  tracking(): TrackingResult | null {
+    return this.lastTracking
   }
 
   pause() {
@@ -380,11 +408,27 @@ export class EighthWallSession implements AREngineSession {
     this.canvas?.remove()
     this.canvas = null
     this.found = false
+    this.lastTracking = null
   }
 }
 
 export const eighthWallAdapter: AREngineAdapter = {
   id: '8thwall-oss',
   name: '8th Wall (open source)',
+  version: '0.1.0',
+  license: 'MIT',
+  trackingMode: 'pose',
+  capabilities: {
+    imageTargets: true,
+    slam: false,
+    face: true,
+    sky: true,
+    keyRequired: false,
+    cloudRequired: false,
+    runtimeSmoothing: false,
+    targetQualityApi: false,
+    cameraInfo: false,
+    frameLatency: false,
+  },
   createSession: (options: ARSessionOptions) => new EighthWallSession(options),
 }

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
-import {useRoute} from 'vue-router'
 import {api, type ApiError} from '../api/client'
-import type {ArProjectConfig, SmoothingSettings, TargetPose} from '../modules/ar/types'
+import type {ArProjectConfig, SmoothingSettings, TrackingResult} from '../modules/ar/types'
 import {DEFAULT_SMOOTHING} from '../modules/ar/types'
 import {eighthWallAdapter} from '../modules/ar/eighthWallAdapter'
 import type {AREngineSession} from '../modules/ar/engineAdapter'
 import {VideoPlayer} from '../modules/ar/videoPlayer'
+import {computed, onBeforeUnmount, onMounted, ref} from 'vue'
+import {useRoute} from 'vue-router'
 
 const route = useRoute()
 const code = String(route.params.code || '')
@@ -94,11 +94,11 @@ async function start() {
         if (status === 'hasVideo' || status === 'hasStream') cameraState.value = 'ready'
         if (status === 'failed') cameraState.value = 'failed'
       },
-      onTargetFound: () => {
+      onTargetFound: (result: TrackingResult) => {
         found.value = true
         syncOverlay()
       },
-      onTargetUpdated: (_pose: TargetPose) => {},
+      onTargetUpdated: (result: TrackingResult) => {},
       onTargetLost: () => {
         found.value = false
         // Video keeps playing: the playhead is preserved for the next capture.

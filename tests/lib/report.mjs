@@ -17,6 +17,17 @@ export function createReporter(label = '') {
       log(`SKIP ${name}${detail ? ` — ${detail}` : ''}`)
     },
     check(name, condition, detail = '') {
+      if (!condition) {
+        console.log(`[DEBUG] Failing check: ${name}`)
+        console.log(`[DEBUG] Detail: ${detail}`)
+        console.log(`[DEBUG] Condition type: ${typeof condition}`)
+        console.log(`[DEBUG] Condition value: ${condition}`)
+        try {
+          console.log(`[DEBUG] condition serialized:`, JSON.stringify(condition, null, 2))
+        } catch (err) {
+          console.log(`[DEBUG] Failed to serialize:`, err.message)
+        }
+      }
       if (condition) this.pass(name, detail)
       else this.fail(name, detail)
       return Boolean(condition)

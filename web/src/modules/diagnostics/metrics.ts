@@ -1,7 +1,7 @@
 // Diagnostics module for /lab.
 // Everything here is measured on the client. Values the engine does not expose
 // are marked as unavailable instead of being invented.
-import type {FrameStats, ScreenPoint} from '../ar/types'
+import type {FrameStats, ScreenPoint, TrackingResult} from '../ar/types'
 
 export interface CapabilityReport {
   webgl: boolean
@@ -85,7 +85,7 @@ export function detectBrowser(): BrowserReport {
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   const isAndroid = /Android/.test(ua)
   const isWebView = /(iPhone|iPad|iPod).*AppleWebKit(?!.*Safari)/.test(ua) ||
-    (/Android/.test(ua) && /(Version\/[\d.]+.*Chrome|wv\))/.test(ua))
+    (/Android/.test(ua) && /(Version\/[\.\d]+.*Chrome|wv\))/.test(ua))
 
   let browser = 'Другой'
   if (/EdgA?\//.test(ua)) browser = 'Microsoft Edge'
@@ -184,6 +184,15 @@ export class DiagnosticsCollector {
   addError(message: string) {
     this.errors.push({time: Date.now(), message})
     if (this.errors.length > 50) this.errors.shift()
+  }
+
+  recordTarget(result: TrackingResult) {
+    // Forward tracking result fields into the diagnostics snapshot when the
+    // engine does not expose camera resolution or internal latency separately.
+    if (result.width > 0 && result.height > 0 && this.frame.cameraWidth === null) {
+      this.frame.cameraWidth = result.width
+      this.frame.cameraHeight = result.height
+    }
   }
 
   /** Standard deviation of the four corner positions, in CSS pixels. */
