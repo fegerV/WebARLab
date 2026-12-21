@@ -1,6 +1,6 @@
 {
   "name": "v-portal-webar-lab",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -15,6 +15,12 @@
     "typecheck": "npm run typecheck -w web",
     "test": "node tests/run.mjs",
     "test:api": "node tests/api.test.mjs",
-    "test:tracking": "node tests/tracking.test.mjs"
+    "test:tracking": "node tests/tracking.test.mjs",
+    "test:vision": "node tests/vision.test.mjs",
+    "test:engines": "node tests/engines.test.mjs",
+    "test:backup": "node tests/backup.test.mjs",
+    "backup": "node scripts/backup.mjs backup",
+    "backup:verify": "node scripts/backup.mjs verify",
+    "backup:restore": "node scripts/backup.mjs restore"
   }
 }

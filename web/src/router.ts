@@ -21,6 +21,16 @@ export const router = createRouter({
       component: () => import('./views/AdminProjectEdit.vue'),
     },
     {
+      path: '/admin/engines',
+      name: 'engines',
+      component: () => import('./views/AdminEngines.vue'),
+    },
+    {
+      path: '/admin/settings',
+      name: 'settings',
+      component: () => import('./views/AdminSettings.vue'),
+    },
+    {
       path: '/ar/:code',
       name: 'player',
       component: () => import('./views/ArPlayer.vue'),

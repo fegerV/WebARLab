@@ -18,6 +18,9 @@ async function logout() {
     <header v-if="!plain" class="app-header">
       <RouterLink to="/admin" class="brand" style="color: var(--text)">V-Portal <span>WebAR Lab</span></RouterLink>
       <div class="spacer" />
+      <RouterLink to="/admin" class="small">Проекты</RouterLink>
+      <RouterLink to="/admin/engines" class="small">AR-движки</RouterLink>
+      <RouterLink to="/admin/settings" class="small">Настройки</RouterLink>
       <RouterLink to="/lab" class="small">Лаборатория</RouterLink>
       <button class="btn-ghost small" @click="logout">Выйти</button>
     </header>

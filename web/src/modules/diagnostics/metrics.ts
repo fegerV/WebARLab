@@ -1,7 +1,9 @@
 // Diagnostics module for /lab.
 // Everything here is measured on the client. Values the engine does not expose
-// are marked as unavailable instead of being invented.
-import type {FrameStats, ScreenPoint, TrackingResult} from '../ar/types'
+// are marked as unavailable instead of being invented. Display FPS, tracker
+// frequency and algorithm latency are kept separate. Target image dimensions
+// are never reported as camera resolution.
+import type {EngineStatus, FrameStats, ScreenPoint, TrackingResult} from '../ar/types'
 
 export interface CapabilityReport {
   webgl: boolean
@@ -30,8 +32,23 @@ export interface CornerSample {
   corners: ScreenPoint[]
 }
 
+export type MotionMode = 'static' | 'moving'
+
+export interface EngineInfo {
+  id: string
+  name: string
+  version: string
+  status: EngineStatus | string
+  trackingMode: string
+  license?: string
+}
+
 export interface DiagnosticsSnapshot {
+  engine: EngineInfo
+  cameraStatus: string
   startedAt: number | null
+  prepMs: number | null
+  durationMs: number
   firstRecognitionMs: number | null
   lastRecaptureMs: number | null
   recaptureTimes: number[]
@@ -39,11 +56,15 @@ export interface DiagnosticsSnapshot {
   trackSessions: number
   fps: number
   frameTimeMs: number
+  trackerFps: number | null
   latencyMs: number | null
   camera: {width: number | null; height: number | null; supported: boolean}
   corners: ScreenPoint[] | null
+  homography: number[] | null
+  pose: TrackingResult['pose'] | null
   jitterPx: number | null
   jitterSamples: number
+  motionMode: MotionMode
   errors: {time: number; message: string}[]
   capabilities: CapabilityReport
   browser: BrowserReport
@@ -96,13 +117,15 @@ export function detectBrowser(): BrowserReport {
   else if (/Safari\//.test(ua)) browser = 'Safari'
   if (isWebView) browser += ' / WebView'
 
-  const os = isIOS ? 'iOS ' + (ua.match(/OS (\d+)[._](\d+)/)?.slice(1).join('.') ?? '') : isAndroid
-    ? 'Android ' + (ua.match(/Android ([\d.]+)/)?.[1] ?? '')
-    : /Windows/.test(ua)
-      ? 'Windows'
-      : /Mac OS X/.test(ua)
-        ? 'macOS'
-        : 'Неизвестно'
+  const os = isIOS
+    ? 'iOS ' + (ua.match(/OS (\d+)[._](\d+)/)?.slice(1).join('.') ?? '')
+    : isAndroid
+      ? 'Android ' + (ua.match(/Android ([\d.]+)/)?.[1] ?? '')
+      : /Windows/.test(ua)
+        ? 'Windows'
+        : /Mac OS X/.test(ua)
+          ? 'macOS'
+          : 'Неизвестно'
 
   return {
     userAgent: ua,
@@ -116,43 +139,110 @@ export function detectBrowser(): BrowserReport {
 }
 
 const JITTER_WINDOW = 90
+const EMPTY_FRAME: FrameStats = {
+  frameTime: 0,
+  latencyMs: null,
+  fps: 0,
+  trackerFps: null,
+  cameraWidth: null,
+  cameraHeight: null,
+}
 
 export class DiagnosticsCollector {
-  capabilities: CapabilityReport
-  browser: BrowserReport
+  capabilities: CapabilityReport = {
+    webgl: false,
+    webgl2: false,
+    webassembly: false,
+    simd: false,
+    webgpu: false,
+    secureContext: false,
+    mediaDevices: false,
+    deviceMemory: null,
+    hardwareConcurrency: null,
+  }
+  browser: BrowserReport = {
+    userAgent: '',
+    platform: '',
+    os: '',
+    browser: '',
+    isWebView: false,
+    screen: '',
+    pixelRatio: 1,
+  }
+  private engine: EngineInfo = {
+    id: '',
+    name: '',
+    version: '',
+    status: '',
+    trackingMode: '',
+  }
+  private cameraStatus = 'idle'
+  private clickedAt: number | null = null
   private startedAt: number | null = null
+  private prepMs: number | null = null
   private firstRecognitionMs: number | null = null
   private lostAt: number | null = null
   private recaptureTimes: number[] = []
   private lostCount = 0
   private trackSessions = 0
   private lastFound = false
-  private frame: FrameStats = {frameTime: 0, latencyMs: null, fps: 0, cameraWidth: null, cameraHeight: null}
+  private frame: FrameStats = {...EMPTY_FRAME}
   private cornerHistory: CornerSample[] = []
   private corners: ScreenPoint[] | null = null
   private errors: {time: number; message: string}[] = []
+  private motionMode: MotionMode = 'static'
+  private homography: number[] | null = null
+  private pose: TrackingResult['pose'] | null = null
 
   constructor(capabilities?: CapabilityReport, browser?: BrowserReport) {
     if (capabilities) this.capabilities = capabilities
     if (browser) this.browser = browser
   }
 
+  /** Called when the user presses the start button. */
   start() {
-    this.startedAt = performance.now()
+    this.clickedAt = performance.now()
+    this.startedAt = null
+    this.prepMs = null
     this.firstRecognitionMs = null
+    this.lostAt = null
     this.recaptureTimes = []
     this.lostCount = 0
     this.trackSessions = 0
     this.lastFound = false
     this.errors = []
     this.cornerHistory = []
+    this.corners = null
+    this.frame = {...EMPTY_FRAME}
+    this.cameraStatus = 'requesting'
+    this.homography = null
+    this.pose = null
   }
 
-  // The engine does not report its own recognition latency, so these two values
-  // are measured from our own start() call and lost/found events.
+  setEngine(engine: Partial<EngineInfo>) {
+    this.engine = {...this.engine, ...engine}
+  }
+
+  setCameraStatus(status: string) {
+    this.cameraStatus = status
+  }
+
+  /** Called when session.start() resolved: engine, camera and target are ready. */
+  markSessionStarted() {
+    const now = performance.now()
+    this.startedAt = now
+    this.prepMs = this.clickedAt === null ? null : Math.round(now - this.clickedAt)
+  }
+
+  // Recognition timestamps are measured from the moment the session is ready.
   markFound() {
     const now = performance.now()
-    if (this.startedAt !== null && this.firstRecognitionMs === null) {
+    if (this.startedAt === null) {
+      // A recognition arrived before the engine's start() promise resolved.
+      // Treat it as immediate recognition at the ready moment (0 ms).
+      this.startedAt = now
+      this.firstRecognitionMs = 0
+    } else if (this.firstRecognitionMs === null) {
       this.firstRecognitionMs = Math.round(now - this.startedAt)
     }
     if (this.lostAt !== null) {
@@ -172,7 +262,7 @@ export class DiagnosticsCollector {
 
   pushCorners(corners: ScreenPoint[] | null) {
     this.corners = corners
-    if (!corners) return
+    if (!corners || this.motionMode !== 'static') return
     this.cornerHistory.push({time: performance.now(), corners})
     if (this.cornerHistory.length > JITTER_WINDOW) this.cornerHistory.shift()
   }
@@ -186,17 +276,22 @@ export class DiagnosticsCollector {
     if (this.errors.length > 50) this.errors.shift()
   }
 
+  /** Stores the last engine result. Does not touch camera resolution. */
   recordTarget(result: TrackingResult) {
-    // Forward tracking result fields into the diagnostics snapshot when the
-    // engine does not expose camera resolution or internal latency separately.
-    if (result.width > 0 && result.height > 0 && this.frame.cameraWidth === null) {
-      this.frame.cameraWidth = result.width
-      this.frame.cameraHeight = result.height
+    this.homography = result.homography ? [...result.homography] : null
+    this.pose = result.pose ? {...result.pose} : null
+  }
+
+  setMotionMode(mode: MotionMode) {
+    this.motionMode = mode
+    if (mode !== 'static') {
+      this.cornerHistory = []
     }
   }
 
-  /** Standard deviation of the four corner positions, in CSS pixels. */
+  /** Standard deviation of the four corner positions, in CSS pixels (static mode only). */
   jitter(): {jitter: number | null; samples: number} {
+    if (this.motionMode !== 'static') return {jitter: null, samples: 0}
     const history = this.cornerHistory
     if (history.length < 10) return {jitter: null, samples: history.length}
     let sum = 0
@@ -213,8 +308,39 @@ export class DiagnosticsCollector {
 
   snapshot(): DiagnosticsSnapshot {
     const {jitter, samples} = this.jitter()
+    const now = performance.now()
+    const cameraWidth = this.frame.cameraWidth
+    const cameraHeight = this.frame.cameraHeight
+    const trackerFps = this.frame.trackerFps
+    const latencyMs = this.frame.latencyMs
+    const unavailable: Record<string, string> = {}
+    if (cameraWidth === null || cameraHeight === null) {
+      unavailable.cameraResolution =
+        'Разрешение камеры не отдаётся выбранным движком через публичный API. Размеры цели не подставляются вместо него.'
+    }
+    if (trackerFps === null) {
+      unavailable.trackerFrequency =
+        'Частота обновлений трекера не измеряется для этого движка отдельно от частоты отрисовки.'
+    }
+    if (latencyMs === null) {
+      unavailable.engineLatency =
+        'Внутренняя задержка алгоритма трекинга недоступна. Показана только частота отрисовки.'
+    }
+    if (jitter === null) {
+      unavailable.jitter =
+        this.motionMode === 'moving'
+          ? 'Оценка дрожания отключена в режиме движения: естественное движение камеры не считается ошибкой трекинга.'
+          : 'Недостаточно статичных наблюдений углов (нужно не менее 10).'
+    }
+    unavailable.engineInternalMetrics =
+      'Внутренние метрики движка (уверенность, число инлайеров и т. п.) не входят в публичный API.'
+
     return {
-      startedAt: this.startedAt ? Date.now() - (performance.now() - this.startedAt) : null,
+      engine: {...this.engine},
+      cameraStatus: this.cameraStatus,
+      startedAt: this.startedAt ? Date.now() - (now - this.startedAt) : null,
+      prepMs: this.prepMs,
+      durationMs: this.startedAt ? Math.round(now - this.startedAt) : 0,
       firstRecognitionMs: this.firstRecognitionMs,
       lastRecaptureMs: this.recaptureTimes.at(-1) ?? null,
       recaptureTimes: [...this.recaptureTimes],
@@ -222,21 +348,45 @@ export class DiagnosticsCollector {
       trackSessions: this.trackSessions,
       fps: Number(this.frame.fps.toFixed(1)),
       frameTimeMs: Number(this.frame.frameTime.toFixed(2)),
-      latencyMs: this.frame.latencyMs === null ? null : Number(this.frame.latencyMs.toFixed(2)),
-      camera: {width: this.frame.cameraWidth, height: this.frame.cameraHeight, supported: false},
+      trackerFps: trackerFps === null ? null : Number(trackerFps.toFixed(1)),
+      latencyMs: latencyMs === null ? null : Number(latencyMs.toFixed(2)),
+      camera: {
+        width: cameraWidth,
+        height: cameraHeight,
+        supported: cameraWidth !== null && cameraHeight !== null,
+      },
       corners: this.corners,
+      homography: this.homography,
+      pose: this.pose,
       jitterPx: jitter,
       jitterSamples: samples,
+      motionMode: this.motionMode,
       errors: [...this.errors],
       capabilities: this.capabilities,
       browser: this.browser,
-      unavailable: {
-        cameraResolution: 'Разрешение камеры: движок 0.1.0 не отдаёт его через публичный API.',
-        engineLatency:
-          'Задержка распознавания внутри движка недоступна. Показана задержка обработки кадра приложением.',
-        engineJitter:
-          'Внутренние метрики трекинга недоступны. Дрожание измеряется по экранным координатам углов.',
-      },
+      unavailable,
     }
+  }
+}
+
+export function percentile(values: number[], p: number): number | null {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))
+  return sorted[index]
+}
+
+export function median(values: number[]): number | null {
+  if (!values.length) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+export function summarize(values: number[]): {median: number | null; p95: number | null; count: number} {
+  return {
+    median: median(values),
+    p95: percentile(values, 95),
+    count: values.length,
   }
 }
