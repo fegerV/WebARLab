@@ -106,6 +106,40 @@ node tests/run.mjs --tracking-only
 | `tests/lib/cdp.mjs` | Запуск Chrome и работа через DevTools Protocol |
 | `tests/lib/report.mjs` | Вывод PASS/FAIL/SKIP и итог |
 | `tests/fixtures/test.mp4` | Тестовый ролик H.264/AAC |
+| `tests/docker/container-check.mjs` | Проверки внутри контейнера |
+| `.github/workflows/docker-check.yml` | Сборка образа и проверки в GitHub Actions |
+
+## Проверка Docker-образа
+
+Локально образ не проверяется: нужен работающий Docker.
+Проверка идёт в GitHub Actions, файл `.github/workflows/docker-check.yml`.
+Запуск: вкладка **Actions** → **Docker check** → **Run workflow**.
+
+Что делает запуск:
+
+1. `docker build` собирает образ из `Dockerfile`.
+2. Запускает контейнер с переменными `ADMIN_PASSWORD`, `SECURE_COOKIES=false`.
+3. Ждёт ответа `/api/health`.
+4. Проверяет `ffmpeg -version` и `ffprobe -version` внутри контейнера.
+5. Запускает `tests/docker/container-check.mjs` внутри контейнера:
+   файлы движка, вход в админку, создание проекта, Image Target,
+   обработка видео, ответы `/api/ar/:code`.
+
+Если шаг упал, в логе печатаются логи контейнера.
+
+Тот же скрипт можно запустить на своём сервере с Docker:
+
+```bash
+docker build -t vportal:check .
+docker run -d --name vportal -p 3000:3000 \
+  -e PUBLIC_BASE_URL=http://127.0.0.1:3000 \
+  -e ADMIN_PASSWORD=test-admin-password-1 -e SECURE_COOKIES=false \
+  vportal:check
+docker cp tests/docker/container-check.mjs vportal:/app/container-check.mjs
+docker cp tests/fixtures/test.mp4 vportal:/tmp/test.mp4
+docker exec -e BASE_URL=http://127.0.0.1:3000 -e VIDEO_PATH=/tmp/test.mp4 \
+  vportal node /app/container-check.mjs
+```
 
 Проверка на реальных телефонах описана в
 [docs/TESTING-ANDROID-iOS.md](TESTING-ANDROID-iOS.md).
