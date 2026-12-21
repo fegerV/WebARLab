@@ -60,6 +60,18 @@ export function validateCorners(
   frameH: number
 ): VisionPoint[] | null
 
+/**
+ * Convert a homography from target pixels -> frame pixels to normalized
+ * coordinates: target (u, v) in 0..1 -> frame (x, y) in 0..1.
+ */
+export function normalizeHomography(
+  H: number[] | null,
+  targetW: number,
+  targetH: number,
+  frameW: number,
+  frameH: number
+): number[] | null
+
 export function trackPointsLK(
   prevGray: Uint8Array,
   currGray: Uint8Array,

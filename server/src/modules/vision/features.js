@@ -738,6 +738,32 @@ export function trackPointsLK(prevGray, currGray, width, height, points, {window
   return {points: out, valid}
 }
 
+/**
+ * Convert a homography from target pixels -> frame pixels to normalized
+ * coordinates: target (u, v) in 0..1 -> frame (x, y) in 0..1.
+ *
+ *   Hn = diag(1 / frameW, 1 / frameH, 1) * H * diag(targetW, targetH, 1)
+ *
+ * Target normalized coordinates are multiplied by the target size to get
+ * target pixels, then H maps them to frame pixels, which are divided by the
+ * frame size. The result is normalized so Hn[8] = 1.
+ */
+export function normalizeHomography(H, targetW, targetH, frameW, frameH) {
+  if (!H || H.length !== 9) return null
+  const m = [
+    H[0] * targetW, H[1] * targetH, H[2],
+    H[3] * targetW, H[4] * targetH, H[5],
+    H[6] * targetW, H[7] * targetH, H[8],
+  ]
+  const out = [
+    m[0] / frameW, m[1] / frameW, m[2] / frameW,
+    m[3] / frameH, m[4] / frameH, m[5] / frameH,
+    m[6], m[7], m[8],
+  ]
+  const norm = out[8] || 1
+  return out.map((v) => v / norm)
+}
+
 export const VISION_CONSTANTS = {
   DESCRIPTOR_WORDS,
   DESCRIPTOR_BYTES,

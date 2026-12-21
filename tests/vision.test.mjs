@@ -14,6 +14,7 @@ import {
   deserializeKeypoints,
   detectAndDescribe,
   matchKeypoints,
+  normalizeHomography,
   projectPoint,
   ransacHomography,
   trackPointsLK,
@@ -137,6 +138,30 @@ export async function runVisionTests(report = createReporter('vision')) {
         'проверка четырёх углов возвращает выпуклый четырёхугольник цели',
         ok,
         corners.map((c) => `(${c.x.toFixed(1)},${c.y.toFixed(1)})`).join(' ')
+      )
+
+      // Normalized homography (target 0..1 -> frame 0..1) must agree with the
+      // normalized corner coordinates (regression: target size used to be
+      // divided instead of multiplied).
+      const Hn = normalizeHomography(ransac.H, artifact.width, artifact.height, frame.width, frame.height)
+      const unit = [
+        {x: 0, y: 0},
+        {x: 1, y: 0},
+        {x: 1, y: 1},
+        {x: 0, y: 1},
+      ]
+      const maxErr = Hn
+        ? Math.max(
+            ...unit.map((u, i) => {
+              const p = projectPoint(Hn, u.x, u.y)
+              return Math.hypot(p.x - corners[i].x / frame.width, p.y - corners[i].y / frame.height)
+            })
+          )
+        : Infinity
+      report.check(
+        'нормализованная гомография согласуется с нормализованными углами цели',
+        Number.isFinite(maxErr) && maxErr < 1e-6,
+        `maxErr=${Number.isFinite(maxErr) ? maxErr.toExponential(2) : 'n/a'}`
       )
     } else {
       report.fail('проверка четырёх углов возвращает выпуклый четырёхугольник цели', 'углы не вычислены')

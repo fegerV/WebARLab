@@ -5,6 +5,7 @@ import {
   deserializeKeypoints,
   detectAndDescribe,
   matchKeypoints,
+  normalizeHomography,
   projectPoint,
   ransacHomography,
   trackPointsLK,
@@ -39,25 +40,9 @@ function buildGrid() {
   gridPoints = points
 }
 
-function normalizeHomography(H: number[]): number[] {
+function toNormalizedHomography(H: number[]): number[] {
   // target px -> frame px  ==>  target normalized (0..1) -> frame normalized (0..1)
-  const a = 1 / targetWidth
-  const b = 1 / targetHeight
-  const c = 1 / prevWidth
-  const d = 1 / prevHeight
-  // H * diag(a, b, 1) then diag(c, d, 1) * ...
-  const m = [
-    H[0] * a, H[1] * b, H[2],
-    H[3] * a, H[4] * b, H[5],
-    H[6] * a, H[7] * b, H[8],
-  ]
-  const out = [
-    m[0] * c, m[1] * c, m[2] * c,
-    m[3] * d, m[4] * d, m[5] * d,
-    m[6], m[7], m[8],
-  ]
-  const norm = out[8] || 1
-  return out.map((v) => v / norm)
+  return normalizeHomography(H, targetWidth, targetHeight, prevWidth, prevHeight) as number[]
 }
 
 function processFrame(message: any) {
@@ -152,7 +137,7 @@ function processFrame(message: any) {
     cornersNorm: cornersFrame
       ? cornersFrame.map((c) => ({x: c.x / width, y: c.y / height}))
       : null,
-    homographyNorm: found && homography ? normalizeHomography(homography) : null,
+    homographyNorm: found && homography ? toNormalizedHomography(homography) : null,
     trackMs: Number(trackMs.toFixed(2)),
     detectMs: Number(detectMs.toFixed(2)),
     totalMs: Number((performance.now() - started).toFixed(2)),

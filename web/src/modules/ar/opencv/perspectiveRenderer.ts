@@ -10,22 +10,24 @@ export interface ScreenCorner {
 const VERTEX_SOURCE = `
 attribute vec2 aPos;
 attribute vec3 aUvq;
-varying vec3 vUvq;
+varying vec2 vUv;
 uniform vec2 uRes;
 void main() {
   vec2 clip = aPos / uRes * 2.0 - 1.0;
-  gl_Position = vec4(clip.x, -clip.y, 0.0, 1.0);
-  vUvq = aUvq;
+  // aUvq = (u, v, w), where w is the homography denominator at this corner.
+  // Setting gl_Position.w to w makes the GPU interpolate (u, v) with
+  // reciprocal weights, i.e. perspective-correctly across the quad.
+  gl_Position = vec4(clip.x * aUvq.z, -clip.y * aUvq.z, 0.0, aUvq.z);
+  vUv = aUvq.xy;
 }
 `
 
 const FRAGMENT_SOURCE = `
 precision mediump float;
-varying vec3 vUvq;
+varying vec2 vUv;
 uniform sampler2D uTex;
 void main() {
-  vec2 uv = vUvq.xy / vUvq.z;
-  gl_FragColor = texture2D(uTex, uv);
+  gl_FragColor = texture2D(uTex, vUv);
 }
 `
 
@@ -129,6 +131,12 @@ export class PerspectiveVideoRenderer {
     if (!H) return
 
     const q = (u: number, v: number) => H[6] * u + H[7] * v + H[8]
+    // gl_Position.w must stay positive for all four corners. A valid convex
+    // quad keeps the same sign; flip H if it is negative, bail out if mixed.
+    const cornerW = uv.map((p) => q(p.x, p.y))
+    let sign = 1
+    if (cornerW.every((w) => w < 0)) sign = -1
+    else if (cornerW.some((w) => w <= 0)) return
     const vertices = this.vertices
     const order = [0, 1, 2, 0, 2, 3]
     for (let i = 0; i < 6; i++) {
@@ -136,13 +144,12 @@ export class PerspectiveVideoRenderer {
       const corner = corners[index]
       const u = uv[index].x
       const v = uv[index].y
-      const w = q(u, v)
       const o = i * 5
       vertices[o] = corner.x
       vertices[o + 1] = corner.y
-      vertices[o + 2] = u * w
-      vertices[o + 3] = v * w
-      vertices[o + 4] = w
+      vertices[o + 2] = u
+      vertices[o + 3] = v
+      vertices[o + 4] = q(u, v) * sign
     }
 
     gl.bindTexture(gl.TEXTURE_2D, this.texture)

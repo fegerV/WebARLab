@@ -297,6 +297,13 @@ export class MindARSession implements AREngineSession {
   }
 
   private handleUpdate() {
+    // MindARThree calls onTargetUpdate even right after onTargetLost, when the
+    // anchor is not visible and worldMatrix was null (stale/zero group.matrix).
+    // Never report such an update as a detection or a reacquisition.
+    if (!this.anchor?.visible) {
+      this.handleLost()
+      return
+    }
     const now = performance.now()
     this.trackerUpdates.push(now)
     const result = this.buildTracking()
